@@ -94,6 +94,35 @@ class PacketEntityViewControllerTest {
         assertArrayEquals(new int[]{2, 3}, self.passengerIDs());
     }
 
+    @Test
+    void hiddenRiderInFrontIsShownToTheRiderBehind() {
+        CONTROLLER.directlyShownEntityIDs.clear();
+        CONTROLLER.replacementPassengerPackets.clear();
+        UUID playerUUID = UUID.randomUUID();
+        registeredPlayers.add(playerUUID);
+        PlayerData playerData = PlayerRegistry.getInstance().registerAndGetPlayer(playerUUID, 0, 1, TestEntity::createSelf);
+        UUID world = UUID.randomUUID();
+        playerData.beginWorldTransition();
+        playerData.completeWorldTransition(world);
+
+        TestEntity boat = new TestEntity(playerData, 2, UUID.randomUUID(), false);
+        TestEntity front = new TestEntity(playerData, 3, UUID.randomUUID(), false);
+        @SuppressWarnings("unchecked")
+        EntityView<NettyEntity<?>> entityView = (EntityView<NettyEntity<?>>) (EntityView<?>) playerData.entityView();
+        boat.setVisible(true);
+        boat.setClientVisible(true);
+        front.setVisible(false);
+        front.setClientVisible(false);
+        entityView.insertEntity(world, boat);
+        entityView.insertEntity(world, front);
+
+        boolean cancelled = CONTROLLER.handleEntityPassengersNow(boat, new int[]{3, 1}, playerData, 17);
+
+        assertTrue(cancelled, "the list is replaced after the rider in front is spawned");
+        assertEquals(List.of(3), CONTROLLER.directlyShownEntityIDs);
+        assertArrayEquals(new int[]{3, 1}, CONTROLLER.replacementPassengerPackets.getLast());
+    }
+
     private static EntityView<?> entityView(boolean playerView) {
         Map<Integer, TrackedEntity<?>> entitiesByID = new HashMap<>();
         Map<UUID, TrackedEntity<?>> entitiesByUUID = new HashMap<>();

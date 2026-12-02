@@ -22,6 +22,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -31,6 +32,7 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.vehicle.VehicleMoveEvent;
 
 import java.util.function.IntSupplier;
 
@@ -97,6 +99,34 @@ public class EventListener extends PaperListener {
         PlayerData playerData = PlayerRegistry.getInstance().getPlayerData(event.getPlayer().getUniqueId());
         if (playerData == null) return;
         updateOwnLocation(playerData, event.getPlayer().getEyeLocation());
+        Entity vehicle = event.getPlayer().getVehicle();
+        if (vehicle != null) {
+            updateRiderLocations(rootOf(vehicle));
+        }
+    }
+
+    // Paper fires no move event for a passenger, so riders follow the vehicle's moves. A player's driving fires
+    // PlayerMoveEvent above; this covers vehicles that move on their own.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onVehicleMove(VehicleMoveEvent event) {
+        updateRiderLocations(rootOf(event.getVehicle()));
+    }
+
+    private static Entity rootOf(Entity entity) {
+        Entity root = entity;
+        while (root.getVehicle() != null) {
+            root = root.getVehicle();
+        }
+        return root;
+    }
+
+    private void updateRiderLocations(Entity vehicle) {
+        for (Entity passenger : vehicle.getPassengers()) {
+            if (passenger instanceof Player player) {
+                updateOwnLocation(PlayerRegistry.getInstance().getPlayerData(player.getUniqueId()), player.getEyeLocation());
+            }
+            updateRiderLocations(passenger);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

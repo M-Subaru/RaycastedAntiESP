@@ -294,12 +294,24 @@ public abstract class PacketEntityViewController<P> {
         }
         playerData.nettyData().setUnresolvedPassengers(entityID, unresolvedPassengers);
         checkVehicle(entity, playerData);
+        // A rider who is missing from this list on the client moves the viewer up the seats, so a viewer riding
+        // behind them would start driving. They are shown before the list reaches the client.
+        boolean shownFellowRider = false;
+        if (selfIsPassenger) {
+            for (int passengerID : passengers) {
+                NettyEntity<?> passenger = playerData.entityFromID(passengerID);
+                if (passenger != null && forceVisibleBecauseAttached(passenger, playerData, currentTick, "fellow rider")) {
+                    shownFellowRider = true;
+                }
+            }
+        }
         boolean cancelForForcedVehicleShow = selfIsPassenger && forceVisibleBecauseAttached(entity, playerData, currentTick, "self-passenger vehicle");
         if (cancelForForcedVehicleShow) {
             return true;
         }
         if (cancelIfEnabledAndHidden(entityID, playerData)) return true;
-        boolean passengersNotVisible = false;
+        // A fellow rider shown above was spawned after the original packet was written, so it is replaced too.
+        boolean passengersNotVisible = shownFellowRider;
         IntArrayList visiblePassengers = new IntArrayList(passengers.length);
         for (int passengerID : passengers) {
             if (EntityBypassRegistry.isBypassed(passengerID)) {
@@ -651,7 +663,9 @@ public abstract class PacketEntityViewController<P> {
         }
         insertedEntity.setVehicleID(unresolvedVehicleID);
         playerData.nettyData().removeUnresolvedPassengerLink(insertedEntity.entityID(), unresolvedVehicleID);
-        if (vehicle.isSelfEntity() && forceVisibleBecauseAttached(insertedEntity, playerData, insertedEntity.lastChecked(), "self-vehicle unresolved passenger")) {
+        boolean sharesOwnVehicle = playerData.nettyData().getSelfEntity().vehicleID() == unresolvedVehicleID;
+        if ((vehicle.isSelfEntity() || sharesOwnVehicle)
+                && forceVisibleBecauseAttached(insertedEntity, playerData, insertedEntity.lastChecked(), "own vehicle unresolved passenger")) {
             return;
         }
     }
