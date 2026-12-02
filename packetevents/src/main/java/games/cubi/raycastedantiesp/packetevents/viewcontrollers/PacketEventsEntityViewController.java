@@ -443,9 +443,13 @@ public abstract class PacketEventsEntityViewController extends PacketEntityViewC
                 }
                 entity.setSharedFlags(protocolFlags, PROTOCOL_FLAG_SNEAKING, PROTOCOL_FLAG_GLOWING, PROTOCOL_FLAG_SWIMMING);
             } else if (value.getIndex() == METADATA_POSE && value.getValue() instanceof EntityPose pose) {
-                entity.setPose(pose == EntityPose.CROUCHING, pose == EntityPose.SWIMMING, PROTOCOL_FLAG_SWIMMING);
+                entity.setPose(pose == EntityPose.CROUCHING, pose == EntityPose.SWIMMING, isLowPose(pose), PROTOCOL_FLAG_SWIMMING);
             }
         }
+    }
+
+    private static boolean isLowPose(EntityPose pose) {
+        return pose == EntityPose.SWIMMING || pose == EntityPose.FALL_FLYING || pose == EntityPose.SPIN_ATTACK || pose == EntityPose.SLEEPING;
     }
 
     /**

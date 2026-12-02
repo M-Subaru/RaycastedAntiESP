@@ -118,8 +118,12 @@ class PacketEventsEntityViewControllerTest {
         PacketEventsEntity entity = entity();
         PacketEventsEntityViewController.applyTrackedMetadata(entity, List.of(new EntityData<>(6, null, EntityPose.SWIMMING)));
         assertTrue(entity.crouched());
+        assertTrue(entity.lowPose());
         PacketEventsEntityViewController.applyTrackedMetadata(entity, List.of(new EntityData<>(0, null, (byte) 0x10)));
         assertFalse(entity.crouched());
+        assertTrue(entity.lowPose());
+        PacketEventsEntityViewController.applyTrackedMetadata(entity, List.of(new EntityData<>(6, null, EntityPose.STANDING)));
+        assertFalse(entity.lowPose());
     }
 
     @Test

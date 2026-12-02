@@ -423,6 +423,10 @@ public abstract class AsyncEngine implements Engine {
         timings.addEntityChecked(checked);
     }
 
+    // Where a player's line of sight is aimed, above their feet.
+    private static final float PLAYER_TARGET_HEIGHT = 1.5f;
+    private static final float LOW_POSE_TARGET_HEIGHT = 0.3f;
+
     private void checkPlayers(PlayerData player, Locatable playerLocation, PlayerConfig playerConfig, boolean debugParticles, BlockView blockView, int currentTick, int worldEpoch, TickTimingBatch timings) {
         EntityView<?> playerView = player.playerView();
 
@@ -435,7 +439,7 @@ public abstract class AsyncEngine implements Engine {
                 return;
             }
             timings.incrementPlayerRaycasts();
-            boolean canSee = RaycastUtil.raycastUnrolledAccumulated(playerConfig.getMaxOccludingCount(), playerConfig.alwaysShowRadiusSquared, playerConfig.raycastRadiusSquared, debugParticles, 1.5f, blockView, playerLocation, otherPlayer,  particleSpawner);
+            boolean canSee = RaycastUtil.raycastUnrolledAccumulated(playerConfig.getMaxOccludingCount(), playerConfig.alwaysShowRadiusSquared, playerConfig.raycastRadiusSquared, debugParticles, otherPlayer.lowPose() ? LOW_POSE_TARGET_HEIGHT : PLAYER_TARGET_HEIGHT, blockView, playerLocation, otherPlayer,  particleSpawner);
             playerView.setVisibility(otherPlayer, canSee, currentTick, worldEpoch);
         });
         timings.addPlayerChecked(checked);

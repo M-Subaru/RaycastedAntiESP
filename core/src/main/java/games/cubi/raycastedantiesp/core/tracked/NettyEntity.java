@@ -40,6 +40,7 @@ public abstract class NettyEntity<PacketReplayData extends Clearable> implements
     private static final byte FLAG_SNEAKING = 1;
     private static final byte FLAG_GLOWING = 1 << 1;
     private static final byte FLAG_CROUCHED = 1 << 2;
+    private static final byte FLAG_LOW_POSE = 1 << 3;
     private volatile byte trackedFlags; private static final VarHandle TRACKED_FLAGS = VarHandler.get(NettyEntity.class, "trackedFlags", byte.class);
 
     // Packet-thread-only replay and client state.
@@ -140,6 +141,12 @@ public abstract class NettyEntity<PacketReplayData extends Clearable> implements
         return (((byte) TRACKED_FLAGS.getOpaque(this)) & FLAG_CROUCHED) != 0;
     }
 
+    /** Whether the entity's pose is one block high or less: swimming, crawling, gliding, spinning or sleeping. */
+    @Override
+    public boolean lowPose() {
+        return (((byte) TRACKED_FLAGS.getOpaque(this)) & FLAG_LOW_POSE) != 0;
+    }
+
     /** Packet-thread-only. Entity data 0 as the server last sent it, before any rewrite. */
     public byte sharedFlags() {
         return sharedFlags;
@@ -154,9 +161,10 @@ public abstract class NettyEntity<PacketReplayData extends Clearable> implements
     }
 
     /** Packet-thread-only. Stores the pose class from entity data 6 and updates the crouched state. */
-    public void setPose(boolean crouching, boolean swimming, byte swimmingMask) {
+    public void setPose(boolean crouching, boolean swimming, boolean low, byte swimmingMask) {
         crouchPose = crouching;
         swimPose = swimming;
+        setTrackedFlag(FLAG_LOW_POSE, low);
         updateCrouched(swimmingMask);
     }
 
