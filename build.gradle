@@ -1,0 +1,11 @@
+// leafpile keeps some of its sources as templates; write them before anything reads its sources.
+project(':leafpile') {
+    def generate = tasks.register('generateTemplateSources', Exec) {
+        workingDir file('templates')
+        // An empty class path, so classes left behind by gen_sources.sh are not picked up.
+        commandLine "${System.getProperty('java.home')}/bin/java", '--class-path', 'none', 'GenerateSources.java', '.', '..'
+    }
+    tasks.matching { it.name in ['compileJava', 'compileTestJava', 'sourcesJar', 'javadoc'] }.configureEach {
+        dependsOn generate
+    }
+}
