@@ -39,9 +39,13 @@ public abstract class NettyEntity<PacketReplayData extends Clearable> implements
     // Packet-derived state shared with the engine.
     private static final byte FLAG_SNEAKING = 1;
     private static final byte FLAG_GLOWING = 1 << 1;
+    private static final byte FLAG_CROUCHED = 1 << 2;
     private volatile byte trackedFlags; private static final VarHandle TRACKED_FLAGS = VarHandler.get(NettyEntity.class, "trackedFlags", byte.class);
 
     // Packet-thread-only replay and client state.
+    private byte sharedFlags; // Entity data 0 as the server last sent it.
+    private boolean crouchPose;
+    private boolean swimPose;
     private float yaw;
     private float pitch;
     private float headYaw;
@@ -128,6 +132,37 @@ public abstract class NettyEntity<PacketReplayData extends Clearable> implements
     @Override
     public boolean sneaking() {
         return (((byte) TRACKED_FLAGS.getOpaque(this)) & FLAG_SNEAKING) != 0;
+    }
+
+    /** Whether the entity is crouched or crawling by its pose, with or without the sneak key. */
+    @Override
+    public boolean crouched() {
+        return (((byte) TRACKED_FLAGS.getOpaque(this)) & FLAG_CROUCHED) != 0;
+    }
+
+    /** Packet-thread-only. Entity data 0 as the server last sent it, before any rewrite. */
+    public byte sharedFlags() {
+        return sharedFlags;
+    }
+
+    /** Packet-thread-only. Stores entity data 0 and updates the sneaking, glowing and crouched state from it. */
+    public void setSharedFlags(byte flags, byte sneakingMask, byte glowingMask, byte swimmingMask) {
+        sharedFlags = flags;
+        setTrackedFlag(FLAG_SNEAKING, (flags & sneakingMask) != 0);
+        setTrackedFlag(FLAG_GLOWING, (flags & glowingMask) != 0);
+        updateCrouched(swimmingMask);
+    }
+
+    /** Packet-thread-only. Stores the pose class from entity data 6 and updates the crouched state. */
+    public void setPose(boolean crouching, boolean swimming, byte swimmingMask) {
+        crouchPose = crouching;
+        swimPose = swimming;
+        updateCrouched(swimmingMask);
+    }
+
+    // A swimming pose without the swimming flag is a crawl through a gap one block high.
+    private void updateCrouched(byte swimmingMask) {
+        setTrackedFlag(FLAG_CROUCHED, crouchPose || (swimPose && (sharedFlags & swimmingMask) == 0));
     }
 
     public boolean setGlowing(boolean glowing) {

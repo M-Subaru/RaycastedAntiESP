@@ -14,6 +14,9 @@ import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.event.UserDisconnectEvent;
 import com.github.retrooper.packetevents.protocol.entity.EntityPositionData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataType;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
+import com.github.retrooper.packetevents.protocol.entity.pose.EntityPose;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
@@ -41,6 +44,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,7 +56,10 @@ import static games.cubi.raycastedantiesp.core.tracked.NettyEntity.NO_VEHICLE;
 public abstract class PacketEventsEntityViewController extends PacketEntityViewController<PacketWrapper<?>> implements PacketListener {
     private static final int NO_ENTITY = -1; // HackyEntityIDGuard prevents -1 from ever being assigned to a real entity.
     private static final byte PROTOCOL_FLAG_SNEAKING = 0x02;
+    private static final byte PROTOCOL_FLAG_SWIMMING = 0x10;
     private static final byte PROTOCOL_FLAG_GLOWING = 0x40;
+    private static final int METADATA_SHARED_FLAGS = 0;
+    private static final int METADATA_POSE = 6;
 
     enum ClientTransitionAction {
         NONE,
@@ -226,8 +233,11 @@ public abstract class PacketEventsEntityViewController extends PacketEntityViewC
             }
             case PacketType.Play.Server.ENTITY_METADATA -> {
                 WrapperPlayServerEntityMetadata packet = new WrapperPlayServerEntityMetadata(event);
+                List<EntityData<?>> sentMetadata = packet.getEntityMetadata();
                 if (!isBypassed(packet.getEntityId()) && handleEntityMetadata(packet, packet.getEntityId(), playerData, currentTick) == REQUIRE_EVENT_CANCELLATION)
                     event.setCancelled(true);
+                else if (packet.getEntityMetadata() != sentMetadata)
+                    event.markForReEncode(true);
             }
             case PacketType.Play.Server.REMOVE_ENTITY_EFFECT -> {
                 WrapperPlayServerRemoveEntityEffect packet = new WrapperPlayServerRemoveEntityEffect(event);
@@ -414,6 +424,11 @@ public abstract class PacketEventsEntityViewController extends PacketEntityViewC
     protected void processTrackedMetadata(PacketWrapper<?> packet, NettyEntity<?> entity) {
         WrapperPlayServerEntityMetadata metadataPacket = (WrapperPlayServerEntityMetadata) packet;
         applyTrackedMetadata(entity, metadataPacket.getEntityMetadata());
+        rewriteCrouchedSneakFlag(metadataPacket, entity, playerEntityType());
+    }
+
+    int playerEntityType() {
+        return getPrimitiveEntityType(EntityTypes.PLAYER);
     }
 
     static void applyTrackedMetadata(NettyEntity<?> entity, List<EntityData<?>> metadata) {
@@ -421,17 +436,66 @@ public abstract class PacketEventsEntityViewController extends PacketEntityViewC
             return;
         }
         for (EntityData<?> value : metadata) {
-            if (value.getIndex() != 0) {
-                continue;
+            if (value.getIndex() == METADATA_SHARED_FLAGS) {
+                if (!(value.getValue() instanceof Byte protocolFlags)) {
+                    Logger.warning("Entity metadata index 0 did not contain a byte for entity id=" + entity.entityID() + ".", 4, PacketEventsEntityViewController.class);
+                    return;
+                }
+                entity.setSharedFlags(protocolFlags, PROTOCOL_FLAG_SNEAKING, PROTOCOL_FLAG_GLOWING, PROTOCOL_FLAG_SWIMMING);
+            } else if (value.getIndex() == METADATA_POSE && value.getValue() instanceof EntityPose pose) {
+                entity.setPose(pose == EntityPose.CROUCHING, pose == EntityPose.SWIMMING, PROTOCOL_FLAG_SWIMMING);
             }
-            if (!(value.getValue() instanceof Byte protocolFlags)) {
-                Logger.warning("Entity metadata index 0 did not contain a byte for entity id=" + entity.entityID() + ".", 4, PacketEventsEntityViewController.class);
-                return;
-            }
-            entity.setSneaking((protocolFlags & PROTOCOL_FLAG_SNEAKING) != 0);
-            entity.setGlowing((protocolFlags & PROTOCOL_FLAG_GLOWING) != 0);
-            return;
         }
+    }
+
+    /**
+     * The client draws a player's name tag through walls unless the sneak flag is set, so a player crouched by their
+     * pose (under a low ceiling, or crawling) is sent to other viewers with the flag set, as the engine hides them
+     * like a sneaking player. A packet that changes the flags or the pose carries the flags byte as viewers should
+     * hold it. Runs before the packet is cached, so a replay carries the same byte.
+     *
+     * @return Whether the packet's entity data was replaced.
+     */
+    static boolean rewriteCrouchedSneakFlag(WrapperPlayServerEntityMetadata packet, NettyEntity<?> entity, int playerEntityType) {
+        List<EntityData<?>> rewritten = crouchedSneakFlagRewrite(packet.getEntityMetadata(), entity, playerEntityType, EntityDataTypes.BYTE);
+        if (rewritten == null) {
+            return false;
+        }
+        packet.setEntityMetadata(rewritten);
+        return true;
+    }
+
+    /** @return The entity data viewers should get, or null when the data needs no change. */
+    static @Nullable List<EntityData<?>> crouchedSneakFlagRewrite(@Nullable List<EntityData<?>> metadata, NettyEntity<?> entity, int playerEntityType,
+                                                                  EntityDataType<Byte> byteType) {
+        if (metadata == null || entity.isSelfEntity() || entity.entityType() != playerEntityType) {
+            return null;
+        }
+        int flagsAt = -1;
+        boolean hasPose = false;
+        for (int i = 0; i < metadata.size(); i++) {
+            int index = metadata.get(i).getIndex();
+            if (index == METADATA_SHARED_FLAGS) {
+                flagsAt = i;
+            } else if (index == METADATA_POSE) {
+                hasPose = true;
+            }
+        }
+        if (flagsAt < 0 && !hasPose) {
+            return null;
+        }
+        byte viewerFlags = entity.crouched() ? (byte) (entity.sharedFlags() | PROTOCOL_FLAG_SNEAKING) : entity.sharedFlags();
+        if (flagsAt >= 0 && metadata.get(flagsAt).getValue() instanceof Byte sent && sent == viewerFlags) {
+            return null;
+        }
+        List<EntityData<?>> rewritten = new ArrayList<>(metadata);
+        EntityData<Byte> flags = new EntityData<>(METADATA_SHARED_FLAGS, byteType, viewerFlags);
+        if (flagsAt >= 0) {
+            rewritten.set(flagsAt, flags);
+        } else {
+            rewritten.addFirst(flags);
+        }
+        return rewritten;
     }
 
     static void applyRelativeMove(NettyEntity<?> entity, double deltaX, double deltaY, double deltaZ, boolean onGround) {

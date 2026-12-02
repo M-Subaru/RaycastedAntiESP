@@ -29,6 +29,8 @@ public interface TrackedEntity<PacketReplayData> extends MutableFloatingSpatial 
 
     boolean sneaking();
 
+    boolean crouched();
+
     int lastChecked();
     TrackedEntity<?> setLastChecked(int lastChecked);
 

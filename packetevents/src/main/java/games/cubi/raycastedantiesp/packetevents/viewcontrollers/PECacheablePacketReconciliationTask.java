@@ -44,6 +44,7 @@ final class PECacheablePacketReconciliationTask extends BaseEntitySpawnTask {
         }
         if (packet instanceof WrapperPlayServerEntityMetadata metadataPacket) {
             PacketEventsEntityViewController.applyTrackedMetadata(entity, metadataPacket.getEntityMetadata());
+            PacketEventsEntityViewController.rewriteCrouchedSneakFlag(metadataPacket, entity, PacketEventsEntityViewController.get().playerEntityType());
         }
         PacketEventsEntityViewController.get().ensureReplayData((PacketEventsEntity) entity).addPacket(packet);
     }
