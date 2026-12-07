@@ -135,7 +135,9 @@ public abstract class PacketEventsBlockViewController implements PacketListener 
             }
         } else if (event.getPacketType() == PacketType.Play.Server.CHUNK_DATA) {
             WrapperPlayServerChunkData packet = new WrapperPlayServerChunkData(event);
-            ChunkParser parser = tileChecksEnabled ? mutatingChunkParser : nonMutatingChunkParser;
+            // A spectator is shown every tile entity each tick, so a chunk sent to one keeps them as they are: hidden
+            // here, the tiles of a chunk that arrives while the spectator changes worlds can stay hidden.
+            ChunkParser parser = tileChecksEnabled && !playerData.isSpectator() ? mutatingChunkParser : nonMutatingChunkParser;
             @Nullable Column result = parser.parse(blockView, world, packet.getColumn(), playerData.nettyData().getCurrentWorldMinHeight() >> 4);
             if (result != null) {
                 packet.setColumn(result);
